@@ -51,7 +51,7 @@
 				setStatus(STATUS_ERROR, 'Ошибка связи с сервером, проверка адреса не удалась.');
 			} else if (result.success) {
 				setStatus(STATUS_SUCCESS, 'Email адрес указан верно.');
-				setHash(result.hash);
+				setHash(result.hash, result.hash2);
 				done(true);
 				return;
 			} else {
@@ -65,7 +65,7 @@
 		return email.length > 5 && EMAIL_REGEX.test(email);
 	}
 
-	// callback(error, result): result = {success, message?, hash?}
+	// callback(error, result): result = {success, message?, hash?, hash2?}
 	function checkEmailOnServer(email, callback) {
 		var xhr = new XMLHttpRequest();
 		xhr.open('GET', BASE + 'svcCheckEmail.php?email=' + encodeURIComponent(email));
@@ -84,7 +84,7 @@
 			if (json.status === false) {
 				callback(null, { message: json.error, success: false });
 			} else {
-				callback(null, { hash: json.hash, success: true });
+				callback(null, { hash: json.hash, hash2: json.hash2, success: true });
 			}
 		};
 		xhr.onerror = xhr.ontimeout = function () {
@@ -108,10 +108,12 @@
 		}[error] || 'Введённый вами адрес недоступен. Пожалуйста, укажите корректный e-mail.';
 	}
 
-	function setHash(hash) {
-		// Во все поля name=emailhash записываем hash
+	function setHash(hash, hash2) {
+		// Во все поля name=emailhash записываем hash, в name=emailhash2 — подписанный токен hash2
 		var list = document.querySelectorAll('input[name="emailhash"]');
 		for (var i = 0; i < list.length; i++) { list[i].value = hash; }
+		list = document.querySelectorAll('input[name="emailhash2"]');
+		for (i = 0; i < list.length; i++) { list[i].value = hash2 || ''; }
 	}
 
 	function setStatus(newStatus, message) {
