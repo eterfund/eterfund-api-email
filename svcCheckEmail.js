@@ -253,7 +253,9 @@
 					// выполним новую проверку, после чего сабмитнем форму, если всё хорошо
 					checkEmailFull(email, function (result) {
 						if (result) {
-							emailForm[0] && emailForm[0].submit();
+							// some wrong code? Отправка не происходит
+							if (emailForm) emailForm.submit();
+							return true;
 						}
 					});
 					return false;
