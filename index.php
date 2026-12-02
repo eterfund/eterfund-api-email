@@ -1,7 +1,6 @@
 <html>
 	<head>
 		<meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-		<script type="text/javascript" src="//eterfund.ru/js/jquery/latest/jquery.min.js"></script>
 		<script type="text/javascript" src="svcCheckEmail.js"></script>
 		<style type="text/css">
 			form {
@@ -15,7 +14,7 @@
 </html>
 <body>
 	<form action="" method="post">
-		E-mail: <input type="text" name="email" value="<?php if (isset($_POST['email'])) echo $_POST['email']; ?>" class="svcCheckEmail" />
+		E-mail: <input type="text" name="email" value="<?php if (isset($_POST['email'])) echo htmlspecialchars($_POST['email'], ENT_QUOTES); ?>" class="svcCheckEmail" />
 		<input type="submit" value="Отправить" />
 	</form>
 </body>
