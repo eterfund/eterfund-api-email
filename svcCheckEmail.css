@@ -11,7 +11,8 @@ body {
 	background: white url("svcCheckEmail_false.png") right no-repeat;
 }
 
-.svcCheckEmail.bg-loader {
+.svcCheckEmail.bg-loader,
+.svcCheckEmail.bg-loading {
 	background: white url("svcCheckEmail_loader.gif") right no-repeat;
 }
 
