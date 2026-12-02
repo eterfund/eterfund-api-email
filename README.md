@@ -5,12 +5,7 @@
 
 ## 1. Установка
 
-Для checkemail необходим jQuery. Если его нет на странице, то можете добавить:
-```
-<script type="text/javascript" src="//eterfund.ru/js/jquery/jquery-latest.min.js"></script>
-```
-
-Далее, добавьте сам checkemail (после jQuery):
+jQuery не нужен. Добавьте checkemail на страницу:
 ```
 <script type="text/javascript" src="//eterfund.ru/api/email/svcCheckEmail.js"></script>
 ```
