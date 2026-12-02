@@ -78,6 +78,30 @@ if ($data['emailhash'] != $expectedEmailhash) {
 Обратите внимание, что если вы используете обратный прокси (например, nginx), то
 необходимо настроить проброс IP-адреса клиента через заголовок X-Forwarded-For.
 
+### 2.2a Проверка через сервис (рекомендуется)
+
+Старый `emailhash` считается без секрета, поэтому его может вычислить кто угодно. Новый токен подписан
+секретом сервиса и действует 30 минут. Добавьте в форму второе скрытое поле:
+```
+<input type="hidden" name="emailhash2" value="" />
+```
+`svcCheckEmail.js` заполнит его токеном. На сервере спросите у сервиса, верный ли токен
+(`domain` — домен вашего сайта, `ip` — адрес пользователя, каким его видит ваш сервер, лучше `REMOTE_ADDR`):
+```
+$ch = curl_init('https://eterfund.ru/api/email/svcVerifyEmail.php');
+curl_setopt_array($ch, array(CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5,
+    CURLOPT_POSTFIELDS => http_build_query(array(
+        'email' => $_POST['email'], 'hash2' => $_POST['emailhash2'],
+        'domain' => 'example.com', 'ip' => $_SERVER['REMOTE_ADDR']))));
+$r = json_decode(curl_exec($ch), true);
+if (empty($r['ok'])) {
+    // проверка не пройдена: $r['error'] = mismatch | expired | bad_token | bad_ip | bad_request | not_configured
+}
+```
+Токен привязан к e-mail, домену сайта и сети клиента (/24 для IPv4). Если сервис недоступен, решайте сами, пропускать
+ли форму. Сервис настраивается файлом `svcEmail.config.php` (образец `svcEmail.config.php.example`): секрет и,
+если сервис за прокси, заголовок с адресом клиента, который прокси перезаписывает (`ip_header`).
+
 ### 2.3 Дополнительные возможности
 
 - *Отключение стилей.* Checkemail применяет стили к полю ввода, но иногда это мешает.

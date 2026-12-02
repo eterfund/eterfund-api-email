@@ -81,6 +81,7 @@ function validate_email($email, &$matches)
 $email = isset($argv[1]) ? $argv[1] : $_GET['email'];
 $http_referer = $_SERVER['HTTP_REFERER'];
 $site_domain = parse_url($http_referer, PHP_URL_HOST);
+require_once dirname(__FILE__) . '/svcEmailToken.php';
 $ip_from = get_client_ip();
 
 
@@ -92,6 +93,7 @@ if( !validate_email($email, $matches) ) {
 		'domain' => null,
 		'ip_from' => $ip_from,
 		'hash'	=> null,
+		'hash2'	=> null,
 		'status' => false,
 		'error' => 'wrong_email_format'
 	);
@@ -107,6 +109,7 @@ if( !validate_email($email, $matches) ) {
 		'domain' => $matches[2],
 		'ip_from' => $ip_from,
 		'hash'    => null,
+		'hash2'   => null,
 		'status' => true,
 		'error' => null
 	);
@@ -134,6 +137,8 @@ if( !validate_email($email, $matches) ) {
 
 	if ($response['status'] === true)
 		$response['hash' ] = calc_hash($site_domain, $ip_from, $matches[0]);
+	if ($response['status'] === true)
+		$response['hash2'] = svc_make_token($matches[0], $site_domain, svc_client_ip());
 
 	$data = 'Date: '.date('d/m/Y H:i:s').
 		' | IP: '.$ip_from.

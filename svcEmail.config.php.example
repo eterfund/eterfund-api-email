@@ -1,0 +1,9 @@
+<?php
+// Скопировать в svcEmail.config.php (в git не хранится) и заполнить.
+return array(
+	// Случайная строка: head -c 32 /dev/urandom | base64
+	'secret' => '',
+	// Заголовок с адресом клиента, который наш nginx перезаписывает (например 'X-Real-IP'),
+	// или '' — тогда берётся REMOTE_ADDR.
+	'ip_header' => '',
+);
