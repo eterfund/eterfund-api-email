@@ -1,297 +1,240 @@
-(function() {
-	var $ = window.jQuery || window.$;
+/* svcCheckEmail: проверка e-mail в поле формы. Без зависимостей (jQuery не нужен). */
+(function () {
+	'use strict';
 
-	// Возможные состояния:
-	var STATUS_ERROR = 1,   // ошибка при запросе/разборе ответа
-			STATUS_INVALID = 2, // email некорректный
-			STATUS_LOADING = 3, // загрузка...
-			STATUS_NONE = 4,    // проверка не выполнялась (поле не изменялось, например)
-			STATUS_SUCCESS = 5; // email корректный
+	var BASE = '//eterfund.ru/api/email/';
 
-	// Возможные ошибки в адресе, значения констант - коды, присылаемые сервером
-	var ERROR_DNS_RECORDS_NOT_FOUND = 'dns_records_not_found', // нет такого домена
-			ERROR_DOMAIN_TYPO = 'typed_domain', // очепятка в домене
-			ERROR_WRONG_FORMAT = 'wrong_email_format', // некорректный формат
-			ERROR_EMPTY = 'empty', // пустой email
-			ERROR_UNKNOWN = 'unknown'; // неизвестная ошибка
+	var STATUS_ERROR = 1, STATUS_INVALID = 2, STATUS_LOADING = 3, STATUS_NONE = 4, STATUS_SUCCESS = 5;
+	var ERROR_WRONG_FORMAT = 'wrong_email_format', ERROR_EMPTY = 'empty';
+	var NOTICE_GREEN = 'green', NOTICE_RED = 'red', NOTICE_YELLOW = 'yellow';
+	var FIELD_LOADING = 'bg-loading', FIELD_SUCCESS = 'bg-true', FIELD_INVALID = 'bg-false';
+	var NOTICE_HEIGHT = 51;
 
-	// Виды сообщения сверху (notice)
-	var NOTICE_GREEN =  'green',
-			NOTICE_RED =    'red',
-			NOTICE_YELLOW = 'yellow';
+	var EMAIL_REGEX = /^([^@\s]+)@(([a-zA-Z0-9_-]+\.)+([a-zA-Z]{2,10}))$/;
 
-	// Варианты стилей для самого поля
-	var FIELD_LOADING = 'bg-loading',
-			FIELD_SUCCESS = 'bg-true',
-			FIELD_INVALID = 'bg-false';
-
-	// TODO: нужно поосторожнее с проверкой
-	//var EMAIL_REGEX = /^([^@\s]+)@(([a-zA-Z0-9\_\-]+\.)+([a-zA-Z]{2}|aero|arpa|asia|biz|cat|com|coop|edu|gov|info|int|jobs|mil|mobi|museum|name|net|org|post|pro|tel|travel|xxx|events|space))$/;
-	var EMAIL_REGEX = /^([^@\s]+)@(([a-zA-Z0-9\_\-]+\.)+([a-zA-Z]{2,10}))$/;
-
-	// TODO: избавиться от глобального состояния, лучше для каждой
-	// формы иметь свой набор таких полей
-	var noticeTimer, emailInput, noticeShow = false, status = STATUS_NONE;
+	var noticeTimer, emailInput, emailNotice, modifyField;
+	var noticeShow = false, status = STATUS_NONE;
 	var lastNoticeType, lastNoticeMessage;
-	// Изменять ли стили самого поля
-	var modifyField;
 	var onSubmit = [];
-	
-	// Проверяем сначала локально, потом на сервере, выставляем статус проверки
-	// Опционально - можно передать callback, принимающий результат (true/false)
-	function checkEmailFull (email, callback) {
-		var _callback = function (result) {
+
+	function setClasses(el, add, remove) {
+		(remove || []).forEach(function (c) { el.classList.remove(c); });
+		if (add) { el.classList.add(add); }
+	}
+
+	// Проверяем сначала локально, потом на сервере. callback(result) необязателен.
+	function checkEmailFull(email, callback) {
+		var done = function (result) {
 			if (callback) {
 				callback(result);
-				onSubmit.forEach(function (callback) {
-					callback(result);
-				});
+				onSubmit.forEach(function (cb) { cb(result); });
 				onSubmit = [];
 			}
 		};
 
 		if (!email.length) {
 			setStatus(STATUS_NONE);
-			_callback(false);
+			done(false);
 			return;
 		}
-
-		// Проверяем без отправки на сервер
 		if (!checkEmailLocal(email)) {
 			setStatus(STATUS_ERROR, getErrorMessage(ERROR_WRONG_FORMAT));
-			_callback(false);
+			done(false);
 			return;
 		}
 
-		setStatus(STATUS_LOADING, 'Идёт проверка адреса e-mail, это может занять несколько секунд.');
+		setStatus(STATUS_LOADING, getErrorMessage('check'));
 
 		checkEmailOnServer(email, function (error, result) {
 			if (error) {
-				console.error(error);
+				if (window.console) { console.error(error); }
 				setStatus(STATUS_ERROR, 'Ошибка связи с сервером, проверка адреса не удалась.');
 			} else if (result.success) {
 				setStatus(STATUS_SUCCESS, 'Email адрес указан верно.');
 				setHash(result.hash);
-				_callback(true);
+				done(true);
 				return;
 			} else {
 				setStatus(STATUS_INVALID, getErrorMessage(result.message));
 			}
-
-			_callback(false);
+			done(false);
 		});
 	}
 
-	function checkEmailLocal (email) {
+	function checkEmailLocal(email) {
 		return email.length > 5 && EMAIL_REGEX.test(email);
 	}
 
-	// callback - функция с аргументами (error, result), где result - объект с полями
-	// success (булево) и message (строка, опционально)
-	// Если происходит ошибка запроса, то error будет задано, а result - нет.
-	// В случае успешного запроса - наоборот (см. "node-style callback")
-	function checkEmailOnServer (email, callback) {
-		// Проверяем на сервере
-		$.ajax({
-			url: '//eterfund.ru/api/email/svcCheckEmail.php',
-			type: 'GET',
-			data: {
-				email: email
-			},
-			error: function() {
+	// callback(error, result): result = {success, message?, hash?}
+	function checkEmailOnServer(email, callback) {
+		var xhr = new XMLHttpRequest();
+		xhr.open('GET', BASE + 'svcCheckEmail.php?email=' + encodeURIComponent(email));
+		xhr.onload = function () {
+			if (xhr.status < 200 || xhr.status >= 300) {
 				callback(new Error('Ошибка связи с сервером'), null);
-			},
-			success: function(responseRawBody) {
-				try {
-					var responseJson = JSON.parse(responseRawBody);
-
-					if (responseJson.status === false) {
-						callback(null, {
-							message: responseJson.error,
-							success: false
-						});
-					} else {
-						callback(null, {
-							hash: responseJson.hash,
-							success: true
-						});
-					}
-				} catch (error) {
-					callback(error, null);
-				}
+				return;
 			}
-		});
-	}
-
-	function closeNotice () {
-		if (noticeShow === true) {
-			clearTimeout(noticeTimer);
-			emailNotice.animate({ marginTop: '-=51px' }, 300);
-			noticeShow = false;
-		}
+			var json;
+			try {
+				json = JSON.parse(xhr.responseText);
+			} catch (e) {
+				callback(e, null);
+				return;
+			}
+			if (json.status === false) {
+				callback(null, { message: json.error, success: false });
+			} else {
+				callback(null, { hash: json.hash, success: true });
+			}
+		};
+		xhr.onerror = xhr.ontimeout = function () {
+			callback(new Error('Ошибка связи с сервером'), null);
+		};
+		xhr.timeout = 30000;
+		xhr.send();
 	}
 
 	function getEMail() {
-		var email = emailInput.val();
-		try {
-			email = email.trim();
-		} catch (error) {
-			// Trim недоступен в текущем браузере. Вернём как есть.
-			// TODO: исправить?
-		}
-		return email;
+		return String(emailInput.value || '').trim();
 	}
 
-	function getErrorMessage (error) {
-		var defaultMessage = 'Введённый вами адрес недоступен. Пожалуйста, укажите корректный e-mail.';
+	function getErrorMessage(error) {
 		return {
 			'dns_records_not_found': 'Проверьте e-mail, такой домен не обнаружен.',
 			'typed_domain': 'Обнаружена опечатка в домене. Проверьте внимательно указанный вами e-mail.',
 			'wrong_email_format': 'Что-то не так в написании адреса. Возможно, указаны лишние точки или пробелы.<br>Адрес должен иметь вид: <b>имя_пользователя@имя_домена</b> (например <b>somebody@example.com</b>)',
 			'check': 'Идёт проверка адреса e-mail, это может занять несколько секунд.',
 			'empty': 'Адрес email пустой. Необходимо ввести корректный адрес email.'
-		}[error] || defaultMessage;
+		}[error] || 'Введённый вами адрес недоступен. Пожалуйста, укажите корректный e-mail.';
 	}
 
-	function setFieldStyle (className) {
-		var classesToRemove = [FIELD_INVALID, FIELD_LOADING, FIELD_SUCCESS].join(' ');
-		emailInput.removeClass(classesToRemove).addClass(className);
+	function setHash(hash) {
+		// Во все поля name=emailhash записываем hash
+		var list = document.querySelectorAll('input[name="emailhash"]');
+		for (var i = 0; i < list.length; i++) { list[i].value = hash; }
 	}
 
-	function setHash (hash) {
-		// Во все инпуты с name=emailhash запишем hash
-		$('input[name="emailhash"]').val(hash);
-	}
-
-	function setStatus (_status, message) {
-		if (_status === STATUS_NONE) {
+	function setStatus(newStatus, message) {
+		if (newStatus === STATUS_NONE) {
 			closeNotice();
+			return;
+		}
+		var noticeType, fieldType;
+		if (newStatus === STATUS_LOADING) {
+			noticeType = NOTICE_YELLOW; fieldType = FIELD_LOADING;
+		} else if (newStatus === STATUS_SUCCESS) {
+			noticeType = NOTICE_GREEN; fieldType = FIELD_SUCCESS;
 		} else {
-			var noticeType, fieldType;
-			switch (_status) {
-				case STATUS_LOADING:
-					noticeType = NOTICE_YELLOW;
-					fieldType = FIELD_LOADING;
-					break;
-				case STATUS_SUCCESS:
-					noticeType = NOTICE_GREEN;
-					fieldType = FIELD_SUCCESS;
-					break;
-				default:
-					noticeType = NOTICE_RED;
-					fieldType = FIELD_INVALID;
-			}
-			status = _status;
-			if (modifyField) {
-				setFieldStyle(fieldType);
-			}
-			showNotice(noticeType, message);
+			noticeType = NOTICE_RED; fieldType = FIELD_INVALID;
+		}
+		status = newStatus;
+		if (modifyField) {
+			setClasses(emailInput, fieldType, [FIELD_INVALID, FIELD_LOADING, FIELD_SUCCESS]);
+		}
+		showNotice(noticeType, message);
+	}
+
+	function slide(show) {
+		emailNotice.style.marginTop = show ? '0' : '-' + NOTICE_HEIGHT + 'px';
+		noticeShow = show;
+	}
+
+	function closeNotice() {
+		if (noticeShow) {
+			clearTimeout(noticeTimer);
+			slide(false);
 		}
 	}
-	
-	function showNotice(type, message) {
-		if (!document.getElementById('svcCheckEmail_notice')) {
-			var notice = '<div id="svcCheckEmail_notice"><div class="notice_center_auto">';
-					notice += '<div id="notice_text"></div>';
-					notice += '<div id="notice_close_btn">&nbsp;</div>';
-					notice += '</div></div>';
 
-			emailNotice = $(notice);
-			$('body').prepend(emailNotice);
-			$('#notice_close_btn').click(closeNotice);
+	function showNotice(type, message) {
+		var text, btn;
+		if (!emailNotice) {
+			emailNotice = document.createElement('div');
+			emailNotice.id = 'svcCheckEmail_notice';
+			emailNotice.style.transition = 'margin-top .3s';
+			emailNotice.innerHTML = '<div class="notice_center_auto"><div id="notice_text"></div>' +
+				'<div id="notice_close_btn">&nbsp;</div></div>';
+			document.body.insertBefore(emailNotice, document.body.firstChild);
+			emailNotice.querySelector('#notice_close_btn').addEventListener('click', closeNotice);
 		}
-		
-		$('#notice_text').html(message);
-		
-		emailNotice.removeClass().addClass(type);
-		$('#notice_close_btn').removeClass().addClass(type);
+		text = emailNotice.querySelector('#notice_text');
+		btn = emailNotice.querySelector('#notice_close_btn');
+		text.innerHTML = message;
+		emailNotice.className = type;
+		btn.className = type;
 
 		lastNoticeType = type;
 		lastNoticeMessage = message;
-		
-		if (noticeShow === false) {
-			emailNotice.animate({ marginTop: '+=51px' }, 300);
-			noticeShow = true;
-		}
-		/* Настраиваем скрытие через N секунд */
+
+		if (!noticeShow) { slide(true); }
+		// Скрываем через 7 секунд
 		clearTimeout(noticeTimer);
-		noticeTimer = setTimeout(function() {
-			emailNotice.animate({ marginTop: '-=51px' }, 300);
-			noticeShow = false;
-		}, 7000);
+		noticeTimer = setTimeout(function () { slide(false); }, 7000);
 	}
 
-	// Повторить сообщение
-	function showSameNotice () {
+	function showSameNotice() {
 		showNotice(lastNoticeType, lastNoticeMessage);
 	}
-	
-	// Добавляем CSS и расставляем вызов
-	$(function() {
-		$('<link />').attr({
-			rel: 'stylesheet',
-			type: 'text/css',
-			href: '//eterfund.ru/api/email/svcCheckEmail.css'
-		}).appendTo('head');
-		
-		// Значение во время предыдущей проверки
+
+	function init() {
+		emailInput = document.querySelector('.svcCheckEmail');
+		if (!emailInput) { return; }
+
+		var link = document.createElement('link');
+		link.rel = 'stylesheet';
+		link.type = 'text/css';
+		link.href = BASE + 'svcCheckEmail.css';
+		document.head.appendChild(link);
+
 		var previousCheckValue;
-		emailInput = $('.svcCheckEmail');
-		modifyField = !emailInput.hasClass('svcCheckEmail-nostyle');
-		var emailNotice, emailForm = emailInput.closest('form');
-		
-		if (!emailForm.hasClass('manual')) {
-			emailForm.submit(function() {
+		modifyField = !emailInput.classList.contains('svcCheckEmail-nostyle');
+		var emailForm = emailInput.closest ? emailInput.closest('form') : emailInput.form;
+
+		if (emailForm && !emailForm.classList.contains('manual')) {
+			emailForm.addEventListener('submit', function (ev) {
 				var email = getEMail();
 				if (email === '') {
 					setStatus(STATUS_ERROR, getErrorMessage(ERROR_EMPTY));
-					return false;
+					ev.preventDefault();
+					return;
 				}
-
 				if (status === STATUS_NONE || status === STATUS_LOADING) {
-					// Если в момент сабмита проверка не выполнялась или же выполняется другая
-					// выполним новую проверку, после чего сабмитнем форму, если всё хорошо
+					// Проверка не выполнялась или идёт другая: проверяем заново и отправляем форму при успехе
+					ev.preventDefault();
 					checkEmailFull(email, function (result) {
-						if (result) {
-							// some wrong code? Отправка не происходит
-							if (emailForm) emailForm.submit();
-							return true;
-						}
+						if (result) { HTMLFormElement.prototype.submit.call(emailForm); }
 					});
-					return false;
+					return;
 				}
-
 				if (status !== STATUS_SUCCESS) {
+					ev.preventDefault();
 					showSameNotice();
-					return false;
 				}
-				
-				return true;
 			});
 		}
 
-		window.checkEmail = function(callback) {
+		window.checkEmail = function (callback) {
 			var email = getEMail();
 			if (email === '') {
 				setStatus(STATUS_ERROR, getErrorMessage(ERROR_EMPTY));
 				callback(false);
 				return;
 			}
-
-			checkEmailFull(email, function (result) {
-				callback(result);
-			});
+			checkEmailFull(email, function (result) { callback(result); });
 		};
-		
-		emailInput.blur(function () {
-			var email = getEMail();
-			emailInput.val(email);
-			if (previousCheckValue === email) {
-				return false;
-			}
-			previousCheckValue = email;
 
+		emailInput.addEventListener('blur', function () {
+			var email = getEMail();
+			emailInput.value = email;
+			if (previousCheckValue === email) { return; }
+			previousCheckValue = email;
 			checkEmailFull(email);
 		});
-	});	
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', init);
+	} else {
+		init();
+	}
 })();
